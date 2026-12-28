@@ -330,6 +330,12 @@
     border-radius:10px;padding:10px 26px;font-weight:700;font-size:15px;min-height:46px;
   }
   .bestline{margin-top:14px;color:#8fd8ff;font-size:13px;font-weight:700}
+  /* 一時停止画面の「やめる」と、その確認 */
+  #pauseQuitBtn{border-color:rgba(255,56,96,.65);color:#ff8fab}
+  #pauseQuitConfirm[hidden],#pauseBtns[hidden]{display:none}
+  .quitconfirm-msg{margin:6px 0 2px;font-weight:900;font-size:clamp(18px,3.6vw,24px);color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.85)}
+  .quitconfirm-note{margin:0;color:#c9d6f5;font-size:clamp(12px,2.4vw,14px);font-weight:700;line-height:1.6}
+  #pauseQuitYesBtn{border-color:#ff3860;color:#fff;background:rgba(255,56,96,.24)}
   /* 運営メンテナンス予告: タイトル下部の公式お知らせ枠 */
   .maint-notice{
     margin:14px 0 0;max-width:min(640px,94%);padding:8px 14px;border-radius:8px;
@@ -774,9 +780,18 @@
           <p class="howto">世界の描画を止めている。</p>
           <div class="pausecharge" id="pauseCharge">蓄積 ×<span id="pauseChargeVal">0</span></div>
           <button class="bigbtn" id="resumeBtn" type="button">再開</button>
-          <div class="resultbtns">
+          <div class="resultbtns" id="pauseBtns">
             <button class="subbtn" id="pauseDexBtn" type="button">グリッチ図鑑</button>
             <button class="subbtn" id="pauseRestartBtn" type="button">最初から走る</button>
+            <button class="subbtn" id="pauseQuitBtn" type="button">やめる</button>
+          </div>
+          <div id="pauseQuitConfirm" hidden>
+            <p class="quitconfirm-msg">本当にやめる？</p>
+            <p class="quitconfirm-note">このランのスコアは記録されない。発見したグリッチは残る。</p>
+            <div class="resultbtns">
+              <button class="subbtn" id="pauseQuitYesBtn" type="button">やめる</button>
+              <button class="subbtn" id="pauseQuitNoBtn" type="button">やめない</button>
+            </div>
           </div>
         </div>
 
@@ -2195,6 +2210,7 @@ function showOverlay(id){
   });
 }
 function startRun(){
+  setQuitConfirm(false);
   ensureAudio();
   if(resultCountRaf)cancelAnimationFrame(resultCountRaf);
   resultCountRaf=null;
@@ -2209,6 +2225,7 @@ function startRun(){
 }
 function pauseGame(){
   if(state!=='playing')return;
+  setQuitConfirm(false);
   state='paused';showOverlay('pauseOverlay');
   stage.classList.remove('sande-active');stage.classList.remove('warp-active');stage.classList.remove('matrix-active');
   stage._c_sandeActive=false;stage['_c_sande-active']=false;stage['_c_warp-active']=false;stage['_c_matrix-active']=false;
@@ -2216,6 +2233,7 @@ function pauseGame(){
 }
 function resumeGame(){
   if(state!=='paused')return;
+  setQuitConfirm(false);
   ensureAudio();state='playing';showOverlay(null);
   var d=distanceM();
   if(secretArmed&&!secretActive&&!runDamaged&&d>=770&&d<=785)activateSecret();
@@ -2237,6 +2255,27 @@ function activateSecret(){
 function togglePause(){
   if(state==='playing')pauseGame();
   else if(state==='paused')resumeGame();
+}
+/* ランを途中でやめる: 一時停止画面の「やめる」→確認→タイトルへ。
+   スコアはランキング登録もベスト更新もしない。発見済みグリッチは発見時点で保存済みなのでそのまま残る */
+function setQuitConfirm(on){
+  document.getElementById('pauseQuitConfirm').hidden=!on;
+  document.getElementById('resumeBtn').hidden=on;
+  document.getElementById('pauseBtns').hidden=on;
+}
+function quitToTitle(){
+  if(state!=='paused')return;
+  setQuitConfirm(false);
+  if(resultCountRaf)cancelAnimationFrame(resultCountRaf);
+  resultCountRaf=null;
+  resultToken++;
+  secretArmed=false;logoTapCount=0;
+  resetWorld(); /* 蓄積・コンボ・無敵などラン中の状態を全部捨てる */
+  state='menu';
+  ensureAudio(); /* タイトルのBGMに戻す */
+  showOverlay('startOverlay');
+  updateBestLine();
+  renderColorPanel();
 }
 function gameOver(reason){
   if(state==='over')return;
@@ -2369,6 +2408,11 @@ document.getElementById('retryBtn').addEventListener('click',startRun);
 document.getElementById('restartBtn').addEventListener('click',startRun);
 document.getElementById('pauseRestartBtn').addEventListener('click',startRun);
 document.getElementById('resumeBtn').addEventListener('click',resumeGame);
+document.getElementById('pauseQuitBtn').addEventListener('click',function(){
+  if(state==='paused')setQuitConfirm(true);
+});
+document.getElementById('pauseQuitNoBtn').addEventListener('click',function(){setQuitConfirm(false);});
+document.getElementById('pauseQuitYesBtn').addEventListener('click',quitToTitle);
 document.getElementById('pauseBtn').addEventListener('click',togglePause);
 document.getElementById('soundBtn').addEventListener('click',function(){
   soundOn=!soundOn;
