@@ -917,6 +917,11 @@ var DASH_CHARGE_MAX=5; /* 蓄積ダッシュの上限段階 */
 var DASH_CHARGE_DECAY=3;
 var PAUSE_CHARGE_MAX=20; /* 一時停止中だけ通常上限5を超えて貯められる（最大20段階） */
 var WARP_M_PER_STAGE=15; /* 一時停止ワープ: 超過1段階あたりのワープ距離（m） */ /* クールタイム明け後、使わずにいるとこの秒数ごとに1段階減る */
+var JUMP_BUFFER_TIME=0.18; /* 着地の少し前に押しても跳べる入力バッファ（秒）。兎跳びのリズムを決めやすくする */
+var BUNNY_WINDOW=0.5; /* 加速兎跳び: 着地後の再ジャンプ受付（秒）。少し広めにしてホップ・ステップ・ジャンプでつなげる */
+var BUNNY_JUMP_VY=[-905,-1035,-1165]; /* 兎跳びの跳躍力。1段階目は通常ジャンプと同じ、2・3段階目で大きく跳ぶ（3段階目が上限） */
+var BUNNY_BONUS=[67,105,145]; /* 兎跳びの加速上乗せ。1段階目は従来通り（45+22）、2・3段階目で増え、3段階目で頭打ち */
+var BUNNY_CUT_VY=[-430,-640,-790]; /* 短いタップで離した時の切り上げ先。段階が上がるほど跳躍が残り、タップのリズムでも大きく跳べる */
 var isOnline=(typeof navigator==='undefined'||navigator.onLine!==false); /* 通信状態。online/offlineイベントで更新する */
 var offlineAwardedForInv=false; /* 通信切断の得点は1回だけ（切断の繰り返しで稼げない。永続化したらそのランでは再付与しない） */
 var invinciblePermanent=false; /* 通信切断グリッチ成立で立つ永続化フラグ。ラン終了・リスタートでリセットされる */
@@ -959,8 +964,8 @@ var TECHS={
     effect:'蓄積した段階の分だけ、次のダッシュの勢いと持続が上乗せされる。蓄積はそのダッシュで消費され、クールタイム明け後に使わずにいると約3秒ごとに1段階ずつ減っていく。',
     points:'約200〜520点（蓄積段階とコンボ倍率で増える）'},
   bunny:{name:'加速兎跳び',catch:'着地は、次の跳躍のため。',
-    how:'ジャンプして着地した後、約0.4秒以内にすぐ再ジャンプする。着地のリズムよく跳び続けるとつながる。',
-    effect:'着地の勢いが加速に変わる。連続でつなぐほど加速が増すが上限がある。着地して走り続けると途切れる。',
+    how:'ジャンプして着地した後、約0.5秒以内にすぐ再ジャンプする。着地の少し前に押しておいても入力が受け付けられる。ホップ・ステップ・ジャンプのリズムで跳び続けるとつながる。',
+    effect:'着地の勢いが加速に変わる。連続で決めるたびに段階が上がり、2段階目・3段階目で跳躍力と加速が増す。3段階目が上限で、一番大きく跳ぶ。着地して走り続けると段階はリセットされる。',
     points:'約170〜390点（連続回数とコンボ倍率で増えるが頭打ちになる）'},
   invincible:{name:'無敵化',catch:'向かうところ敵なし。',
     how:'コンボが切れる前に、違う種類のグリッチ技を3種つなぐ。同じ技の繰り返しでは数えない。',
@@ -1322,7 +1327,7 @@ var freezeHiddenAt=null,freezeGrace=0,freezeInvTimer=0; /* バックグラウン
 var FREEZE_HIDDEN_CAP=10; /* 凍結の効果が伸びる隠れ時間の上限（秒）。これ以上隠れても強くならない */
 var FREEZE_INV_MAX=3; /* 復帰無敵の上限（秒） */
 var lastJumpPressAt=-1e9,lastDashPressAt=-1e9,simulCool=0,simulProtectUntil=-99; /* 同時押し */
-var lastLandAt=-99,bunnyChain=0,lastBumpAt=-99; /* 加速兎跳び: 着地時刻と連続回数／壁兎: 最後に壁へぶつかった時刻 */
+var lastLandAt=-99,bunnyChain=0,bunnyStage=0,lastBumpAt=-99; /* 加速兎跳び: 着地時刻・連続回数・現在の段階（1〜3、3が上限）／壁兎: 最後に壁へぶつかった時刻 */
 var OVERFLOW_THRESHOLD=999999,overflowAwardedThisRun=false,overflowGarbleUntil=0; /* スコアオーバーフロー */
 var pendingRankRecord=null,rankRegistered=false;
 var runBadgeUntil=0; /* 左下のモード表示を出す期限（ラン開始から約3秒） */
@@ -1364,7 +1369,7 @@ function resetWorld(){
   maxComboChain=0;lastChunkKind=-1;
   airborneTime=0;lastStompAt=-99;camLead=0;
   comboKinds={};lastNearAt=-99;invWarned=false;offlineAwardedForInv=false;invinciblePermanent=false;pendingRankRecord=null;rankRegistered=false;
-  freezeHiddenAt=null;freezeGrace=0;freezeInvTimer=0;lastJumpPressAt=-1e9;lastDashPressAt=-1e9;simulCool=0;simulProtectUntil=-99;lastLandAt=-99;bunnyChain=0;lastBumpAt=-99;
+  freezeHiddenAt=null;freezeGrace=0;freezeInvTimer=0;lastJumpPressAt=-1e9;lastDashPressAt=-1e9;simulCool=0;simulProtectUntil=-99;lastLandAt=-99;bunnyChain=0;bunnyStage=0;lastBumpAt=-99;
   overflowAwardedThisRun=false;overflowGarbleUntil=0;
   sliceKind='glitch';landSquash=0;zoneIdxShown=0;bitStreak=0;lastBitAt=-99;sandeTimer=0;sandeFactor=1;warpUsedThisRun=false;warpFxTimer=0;matrixTimer=0;
   dangerRun=isDangerReady();dangerAwardedThisRun=false;
@@ -1743,7 +1748,7 @@ var SFX={
   offline:function(){beep(880,0.16,'square',0.045,220);beep(220,0.24,'square',0.04,110,0.13);},
   online:function(){beep(440,0.12,'square',0.04,880);beep(880,0.16,'square',0.04,1320,0.1);},
   freeze:function(){beep(1320,0.3,'sine',0.05,220);beep(220,0.22,'square',0.04,1760,0.26);},
-  bunny:function(n){beep(500+n*90,0.14,'square',0.045,980+n*160);beep(760+n*110,0.1,'square',0.035,1320+n*180,0.05);},
+  bunny:function(n){var s=Math.min(Math.max(n||1,1),3);beep(500+s*90,0.14,'square',0.045,980+s*160);beep(760+s*110,0.1,'square',0.035,1320+s*180,0.05);if(s>=3)beep(1560,0.12,'sine',0.04,2340,0.1);}, /* 段階ごとに音程が上がり、3段階目だけ高音が重なる */
   simultaneous:function(){beep(520,0.16,'square',0.05,1560);beep(1040,0.2,'square',0.04,2340,0.06);},
   overflow:function(){[262,523,1046,2093,4186].forEach(function(f,i){beep(f,0.14,'square',0.05,f*1.5,i*0.05);});beep(80,0.35,'sawtooth',0.06,40,0.1);},
   sandevistan:function(){beep(1560,0.34,'sawtooth',0.05,240);beep(2340,0.22,'square',0.035,520,0.05);beep(120,0.4,'sine',0.06,60,0.04);},
@@ -1763,7 +1768,7 @@ function playTechSfx(id){
   else if(id==='zip'){beep(620*p,0.34,'sine',0.055,2480*p);beep(1240*p,0.2,'square',0.03,2480*p,0.08);}
   else if(id==='loop'){beep(1400*p,0.28,'sine',0.055,240);beep(240,0.28,'sine',0.05,1400*p,0.17);}
   else if(id==='chargedash'){var n=player?player.dashPower:1;[523,659,784,1046].slice(0,2+n).forEach(function(f,i){beep(f*p,0.13,'square',0.045,f*1.5*p,i*0.045);});}
-  else if(id==='bunny'){var c=Math.min(bunnyChain,6);beep((500+c*90)*p,0.14,'square',0.045,(980+c*160)*p);beep((760+c*110)*p,0.1,'square',0.035,(1320+c*180)*p,0.05);}
+  else if(id==='bunny'){var s=Math.min(Math.max(bunnyStage,1),3);beep((500+s*90)*p,0.14,'square',0.045,(980+s*160)*p);beep((760+s*110)*p,0.1,'square',0.035,(1320+s*180)*p,0.05);if(s>=3)beep(1560*p,0.12,'sine',0.04,2340*p,0.1);} /* 段階ごとに音程が上がる（3段階目が上限で高音が重なる） */
   else if(id==='invincible'){[392,523,659,784,1046,1318].forEach(function(f,i){beep(f*p,0.18,'square',0.05,f*1.25*p,i*0.055);});beep(98,0.4,'sawtooth',0.05,196);}
   else if(id==='offline'){beep(880*p,0.16,'square',0.045,220);beep(220,0.26,'square',0.045,110,0.13);beep(1568*p,0.18,'sine',0.035,2093*p,0.3);}
   else if(id==='freeze'){beep(1320*p,0.3,'sine',0.05,220);beep(220,0.22,'square',0.04,1760*p,0.26);}
@@ -1935,7 +1940,7 @@ function pressJump(){
   if(state!=='playing')return;
   input.jumpHeld=true;
   if(!player.zipSolid)lastJumpPressAt=performance.now();
-  player.jumpBuffer=0.13;
+  player.jumpBuffer=JUMP_BUFFER_TIME; /* 着地直前に押しても、着地した瞬間に跳ぶ（兎跳びのリズム用） */
   tryJump();
   trySimultaneous();
 }
@@ -1945,6 +1950,7 @@ function releaseJump(){
      敵を踏んだ直後の跳躍も切らない */
   if(state==='playing'&&!player.zipSolid&&gameTime-lastStompAt>0.35&&gameTime>=simulProtectUntil){
     var cutTo=player.dashGrace>0.30?-625:-430; /* ダッシュ直後は天井に届きやすいよう切り上げを浅くする */
+    if(bunnyStage>0)cutTo=Math.min(cutTo,BUNNY_CUT_VY[bunnyStage-1]); /* 兎跳びの段階が上がるほど、短いタップでも跳躍が残る（1段階目は従来通り） */
     if(player.vy<cutTo)player.vy=cutTo;
   }
 }
@@ -1955,21 +1961,33 @@ function tryJump(){
   if(!(player.grounded||player.coyote>0||wallKick))return false;
   player.jumpBuffer=0;player.grounded=false;player.coyote=0;
   if(wallKick){player.bumpCool=Math.min(player.bumpCool,0.3);player.knockVx=0;}
-  player.vy=-905;landSquash=-0.55;
+  /* 加速兎跳び: 着地後約0.5秒以内の再ジャンプで成立する。
+     連続で決めるたびに段階が上がり（1→2→3、3が上限）、跳躍力と加速が増す。
+     1段階目は従来通り。タイミングを外した通常ジャンプでは段階がリセットされる */
+  var isBunny=!wallKick&&gameTime-lastLandAt<=BUNNY_WINDOW;
+  if(isBunny){
+    bunnyChain++;
+    bunnyStage=Math.min(bunnyChain,3);
+  }else if(!wallKick){
+    bunnyChain=0;bunnyStage=0; /* 着地して走り続けたら途切れる */
+  }
+  player.vy=isBunny?BUNNY_JUMP_VY[bunnyStage-1]:-905;
+  landSquash=isBunny?-0.55-(bunnyStage-1)*0.15:-0.55; /* 段階が上がるほど伸びが大きく、決まった感触が強くなる */
   SFX.jump();
   spawnParticles(player.x+player.w/2,player.y+player.h,5);
-  /* 加速兎跳び: 着地後約0.4秒以内の再ジャンプで加速する。
-     連続でつなぐほど強いが、加速も得点も上限で頭打ちになる */
-  if(!wallKick&&gameTime-lastLandAt<=0.4){
-    bunnyChain++;
-    var capped=Math.min(bunnyChain,6);
-    player.bonus=Math.min(430,player.bonus+45+capped*22);
-    floater(player.x-8,player.y-80,'兎跳び ×'+bunnyChain+'！','#7cff6b');
-    spawnParticles(player.x+player.w/2,player.y+player.h,8+capped*2);
-    awardTech('bunny',120+capped*45);
-    checkWallBunny();
-  }else if(!wallKick){
-    bunnyChain=0; /* 着地して走り続けたら途切れる */
+  if(isBunny){
+    var capped=Math.min(bunnyChain,6); /* 得点は従来通り連続回数で増え、上限で頭打ちになる */
+    player.bonus=Math.min(430,player.bonus+BUNNY_BONUS[bunnyStage-1]);
+    var pips=bunnyStage===1?'●○○':(bunnyStage===2?'●●○':'●●●');
+    var stageColor=['#7cff6b','#ffe45e','#ff8fc0'][bunnyStage-1];
+    floater(player.x-8,player.y-80,'兎跳び Lv'+bunnyStage+' '+pips+(bunnyStage===3?' MAX':'')+' ×'+bunnyChain+'！',stageColor,16+bunnyStage*2);
+    spawnParticles(player.x+player.w/2,player.y+player.h,8+bunnyStage*4);
+    awardTech('bunny',120+capped*45,'Lv'+bunnyStage+(bunnyStage===3?' MAX':''));
+    if(bunnyStage===3){ /* 3段階目は一番大きく跳び、決まった感触を強くする */
+      shake=Math.max(shake,reducedMotion?2:7);
+      vibrate([12,30,18]);
+    }
+    checkWallBunny(); /* 壁兎の検知は従来通り（段階によらず数える） */
   }
   return true;
 }
@@ -2933,7 +2951,7 @@ function bumpInto(s){
   if(player.bumpCool>0)return;
   player.bumpCool=0.6;
   player.invuln=Math.max(player.invuln,0.3);
-  player.bonus=0;comboChain=0;comboTimer=0;lastTech=null;comboKinds={};bunnyChain=0;
+  player.bonus=0;comboChain=0;comboTimer=0;lastTech=null;comboKinds={};bunnyChain=0;bunnyStage=0;
   player.vy=Math.min(player.vy,-300);
   player.grounded=false;
   shake=Math.max(shake,reducedMotion?2:7);
@@ -2944,7 +2962,7 @@ function bumpInto(s){
 function damage(sourceX){
   if(player.invuln>0||invActive()||freezeGrace>0||player.zipSolid||state!=='playing')return;
   player.hp--;runDamaged=true;player.invuln=2.4;dmgTimer=0.35;shake=Math.max(shake,10); /* 無敵長め: 連続でライフが溶けない */
-  player.bonus=0;comboChain=0;comboTimer=0;lastTech=null;comboKinds={};bunnyChain=0;
+  player.bonus=0;comboChain=0;comboTimer=0;lastTech=null;comboKinds={};bunnyChain=0;bunnyStage=0;
   player.vy=-540;player.grounded=false;
   SFX.hurt();vibrate(35);spawnParticles(player.x+17,player.y+24,12);
   floater(player.x,player.y-24,'ダメージ！','#ff5d7a',22);
@@ -3167,14 +3185,28 @@ function update(dt){
         landSquash=clamp(vyBeforeCollide/950,0.3,1);
         if(vyBeforeCollide>980){shake=Math.max(shake,reducedMotion?1.5:3.5);vibrate(8);SFX.land();}
         else if(vyBeforeCollide>520)SFX.land();
-        /* 着地の土煙（速度は落とさない） */
-        for(var di=0;di<7;di++){
+        /* 着地の土煙（速度は落とさない）。兎跳びの段階が残っている時は
+           土煙が段階の色に染まって量も増え、リズムが取れていることが分かる */
+        var dustN=7+bunnyStage*4;
+        var dustColor=bunnyStage>0?['#7cff6b','#ffe45e','#ff8fc0'][bunnyStage-1]:'#9fb7d9';
+        for(var di=0;di<dustN;di++){
           particles.push({x:player.x+8+di*4,y:player.y+player.h-2,
             vx:-currentSpeed()*0.35-hash(di*7+gameTime)*90,vy:-20-hash(di*3)*55,
-            life:0.32+hash(di*5)*0.2,color:'#9fb7d9',size:3+hash(di*11)*4});
+            life:0.32+hash(di*5)*0.2,color:di%2?dustColor:'#9fb7d9',size:3+hash(di*11)*4+bunnyStage});
         }
-        if(player.jumpBuffer>0)tryJump();
+        if(bunnyChain>0){
+          /* 次の段階の音程で小さく鳴らし、着地のタイミングを知らせる */
+          var nextStage=Math.min(bunnyChain+1,3);
+          beep(620+nextStage*170,0.07,'sine',0.022,900+nextStage*220);
+          if(player.jumpBuffer<=0&&bunnyChain<3){
+            var nextPips=nextStage===2?'●●○':'●●●';
+            floater(player.x-4,player.y-62,'次は Lv'+nextStage+' '+nextPips,['#7cff6b','#ffe45e','#ff8fc0'][nextStage-1],15);
+          }
+        }
+        if(player.jumpBuffer>0)tryJump(); /* 着地前に押していた入力で、そのまま次の跳躍につながる */
       }
+      /* 受付を過ぎて走り続けたら、兎跳びの段階はリセットされる */
+      if(player.grounded&&bunnyChain>0&&gameTime-lastLandAt>BUNNY_WINDOW){bunnyChain=0;bunnyStage=0;}
       airborneTime=0;
     }else{
       if(wasGrounded)player.coyote=0.1;
